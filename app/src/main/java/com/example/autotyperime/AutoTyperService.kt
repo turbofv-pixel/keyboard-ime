@@ -18,7 +18,9 @@ class AutoTyperService : InputMethodService() {
     private val handler = Handler(Looper.getMainLooper())
     private var isTyping = false
     private var tvStatus: TextView? = null
+    private var btnHum: Button? = null
     private var baseDelayMs: Long = 60L // 기본 딜레이 (10 ~ 300ms)
+    private var lastCharToType: String = "험" // 기본값 '험'
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
@@ -28,7 +30,7 @@ class AutoTyperService : InputMethodService() {
         val seekSpeed = view.findViewById<SeekBar>(R.id.seekSpeed)
         val btnType = view.findViewById<Button>(R.id.btnType)
         val btnStop = view.findViewById<Button>(R.id.btnStop)
-        val btnHum = view.findViewById<Button>(R.id.btnHum)
+        btnHum = view.findViewById(R.id.btnHum)
         val btnSwitch = view.findViewById<Button>(R.id.btnSwitch)
         val btnEnter = view.findViewById<Button>(R.id.btnEnter)
 
@@ -49,9 +51,15 @@ class AutoTyperService : InputMethodService() {
         btnType.setOnClickListener { startTypingFromClipboard() }
         btnStop.setOnClickListener { stopTyping() }
 
-        // '험' 직접 입력 버튼
-        btnHum.setOnClickListener {
-            currentInputConnection?.commitText("험", 1)
+        // 제외된 마지막 글자(기본 '험') 바로 입력
+        btnHum?.setOnClickListener {
+            if (lastCharToType == "\n") {
+                currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                currentInputConnection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            } else {
+                currentInputConnection?.commitText(lastCharToType, 1)
+            }
+            tvStatus?.text = "마지막 글자 '$lastCharToType' 입력 완료"
         }
 
         btnSwitch.setOnClickListener {
@@ -83,23 +91,32 @@ class AutoTyperService : InputMethodService() {
             return
         }
 
-        // 마지막 1글자를 제외하고 자동 입력 (1글자뿐이면 직접 치도록 대기)
+        // 마지막 1글자를 저장하고 버튼 텍스트 업데이트
+        lastCharToType = clipText.last().toString()
+        val displayLabel = when (lastCharToType) {
+            " " -> "공백"
+            "\n" -> "줄바꿈"
+            else -> lastCharToType
+        }
+        btnHum?.text = displayLabel
+
         val textToType = if (clipText.length > 1) {
             clipText.dropLast(1)
         } else {
-            tvStatus?.text = "1글자만 복사됨 (직접 입력하세요)"
+            tvStatus?.text = "1글자만 복사됨 → [$displayLabel] 버튼을 누르세요."
             return
         }
 
         isTyping = true
-        tvStatus?.text = "입력 중... (${textToType.length}자 / 마지막 글자 제외)"
+        tvStatus?.text = "입력 중... (${textToType.length}자 / 끝: '$displayLabel')"
         typeNextChar(ic, textToType, 0)
     }
 
     private fun typeNextChar(ic: android.view.inputmethod.InputConnection, text: String, index: Int) {
         if (!isTyping || index >= text.length) {
             isTyping = false
-            tvStatus?.text = "완료! 마지막 글자를 직접 입력하세요."
+            val displayLabel = if (lastCharToType == " ") "공백" else if (lastCharToType == "\n") "줄바꿈" else lastCharToType
+            tvStatus?.text = "완료! [$displayLabel] 버튼을 눌러 마무리하세요."
             return
         }
 
