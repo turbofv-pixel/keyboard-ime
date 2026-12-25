@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.random.Random
 
@@ -17,18 +18,41 @@ class AutoTyperService : InputMethodService() {
     private val handler = Handler(Looper.getMainLooper())
     private var isTyping = false
     private var tvStatus: TextView? = null
+    private var baseDelayMs: Long = 60L // 기본 딜레이 (10 ~ 300ms)
 
     override fun onCreateInputView(): View {
         val view = layoutInflater.inflate(R.layout.keyboard_view, null)
 
         tvStatus = view.findViewById(R.id.tvStatus)
+        val tvSpeed = view.findViewById<TextView>(R.id.tvSpeed)
+        val seekSpeed = view.findViewById<SeekBar>(R.id.seekSpeed)
         val btnType = view.findViewById<Button>(R.id.btnType)
         val btnStop = view.findViewById<Button>(R.id.btnStop)
+        val btnHum = view.findViewById<Button>(R.id.btnHum)
         val btnSwitch = view.findViewById<Button>(R.id.btnSwitch)
         val btnEnter = view.findViewById<Button>(R.id.btnEnter)
 
+        // 슬라이더: progress 0 -> 10ms, progress 290 -> 300ms
+        seekSpeed.progress = (baseDelayMs - 10L).toInt()
+        tvSpeed.text = "딜레이: ${baseDelayMs}ms"
+
+        seekSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                baseDelayMs = (progress + 10).toLong()
+                tvSpeed.text = "딜레이: ${baseDelayMs}ms"
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
         btnType.setOnClickListener { startTypingFromClipboard() }
         btnStop.setOnClickListener { stopTyping() }
+
+        // '험' 직접 입력 버튼
+        btnHum.setOnClickListener {
+            currentInputConnection?.commitText("험", 1)
+        }
 
         btnSwitch.setOnClickListener {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -59,15 +83,23 @@ class AutoTyperService : InputMethodService() {
             return
         }
 
+        // 마지막 1글자를 제외하고 자동 입력 (1글자뿐이면 직접 치도록 대기)
+        val textToType = if (clipText.length > 1) {
+            clipText.dropLast(1)
+        } else {
+            tvStatus?.text = "1글자만 복사됨 (직접 입력하세요)"
+            return
+        }
+
         isTyping = true
-        tvStatus?.text = "입력 중... (${clipText.length}자)"
-        typeNextChar(ic, clipText, 0)
+        tvStatus?.text = "입력 중... (${textToType.length}자 / 마지막 글자 제외)"
+        typeNextChar(ic, textToType, 0)
     }
 
     private fun typeNextChar(ic: android.view.inputmethod.InputConnection, text: String, index: Int) {
         if (!isTyping || index >= text.length) {
             isTyping = false
-            tvStatus?.text = "완료! (${text.length}자 입력됨)"
+            tvStatus?.text = "완료! 마지막 글자를 직접 입력하세요."
             return
         }
 
@@ -80,9 +112,13 @@ class AutoTyperService : InputMethodService() {
             ic.commitText(ch, 1)
         }
 
-        var delayMs = Random.nextLong(40L, 111L)
+        // 설정한 딜레이 기준으로 ±30% 랜덤 변동 적용
+        val minDelay = (baseDelayMs * 0.7).toLong().coerceAtLeast(10L)
+        val maxDelay = (baseDelayMs * 1.3).toLong().coerceAtLeast(minDelay + 1L)
+        var delayMs = Random.nextLong(minDelay, maxDelay)
+
         if (ch == " " || ch == "." || ch == ",") {
-            delayMs += Random.nextLong(60L, 150L)
+            delayMs += Random.nextLong(20L, (baseDelayMs * 0.8).toLong().coerceAtLeast(21L))
         }
 
         handler.postDelayed({
